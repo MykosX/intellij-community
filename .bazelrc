@@ -1,0 +1,9 @@
+### Profiles ###
+
+# ci — configuration tailored for CI
+
+### --- ###
+import common.bazelrc
+
+# TeamCity-specific options
+common:teamcity --show_progress_rate_limit=30

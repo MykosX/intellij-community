@@ -1,0 +1,1050 @@
+// Copyright 2000-2024 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license.
+@file:Suppress("ReplaceGetOrSet", "ReplacePutWithAssignment")
+
+package com.intellij.ide.plugins
+
+import com.fasterxml.jackson.core.JsonFactory
+import com.fasterxml.jackson.core.JsonGenerator
+import com.intellij.openapi.extensions.PluginId
+import com.intellij.platform.plugins.parser.impl.RawPluginDescriptor
+import com.intellij.platform.plugins.parser.impl.elements.ContentModuleElement
+import com.intellij.platform.plugins.parser.impl.elements.DependenciesElement
+import com.intellij.platform.plugins.parser.impl.elements.ModuleLoadingRule
+import com.intellij.platform.plugins.parser.impl.elements.ModuleVisibility
+import com.intellij.platform.plugins.testFramework.LoadFromSourceXIncludeLoader
+import com.intellij.platform.plugins.testFramework.loadRawPluginDescriptorInTest
+import com.intellij.project.IntelliJProjectConfiguration
+import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.testFramework.junit5.NamedFailure
+import com.intellij.testFramework.junit5.groupFailures
+import com.intellij.util.SystemProperties
+import com.intellij.util.io.jackson.array
+import com.intellij.util.io.jackson.obj
+import org.jetbrains.jps.model.JpsProject
+import org.jetbrains.jps.model.java.JavaResourceRootType
+import org.jetbrains.jps.model.java.JpsJavaExtensionService
+import org.jetbrains.jps.model.module.JpsModule
+import org.jetbrains.jps.model.module.JpsModuleSourceRoot
+import java.io.StringWriter
+import java.nio.file.Path
+import kotlin.io.path.exists
+import kotlin.io.path.invariantSeparatorsPathString
+import kotlin.io.path.name
+
+data class CorePluginDescription(
+  val mainModuleName: String,
+  val rootPluginXmlName: String = "plugin.xml"
+)
+
+val COMMUNITY_CORE_PLUGINS = listOf(
+  CorePluginDescription(mainModuleName = "intellij.idea.community.customization", rootPluginXmlName = "IdeaPlugin.xml"),
+  CorePluginDescription(mainModuleName = "intellij.pycharm.community", rootPluginXmlName = "PyCharmCorePlugin.xml"),
+)
+
+/**
+ * Defines a variant of a plugin with a custom value of system property used in `includeUnless`/`includeIf` directives. 
+ */
+data class PluginVariantWithDynamicIncludes(
+  val mainModuleName: String,
+  val systemPropertyName: String,
+  val systemPropertyValue: String,
+)
+
+data class PluginValidationOptions(
+  val skipUnresolvedOptionalContentModules: Boolean = false,
+  val reportDependsTagInPluginXmlWithPackageAttribute: Boolean = true,
+  val referencedPluginIdsOfExternalPlugins: Set<String> = emptySet(),
+  val prefixesOfPathsIncludedFromLibrariesViaXiInclude: List<String> = emptyList(),
+
+  /**
+   * By default, files included via xi:include patterns are searched in 'META-INF', 'idea' and the root directory.
+   * This property allows specifying custom patterns of directories where such files are searched.
+   */
+  val additionalPatternsOfDirectoriesContainingIncludedXmlFiles: List<String> = emptyList(),
+
+  /**
+   * Describes different core plugins (with ID `com.intellij`) located in the project sources. 
+   * All of them are checked, but only the first one is used when checking dependencies from other plugins.  
+   */
+  val corePluginDescriptions: List<CorePluginDescription> = COMMUNITY_CORE_PLUGINS,
+
+  /**
+   * Set of modules containing `plugin.xml` files which should be ignored because they correspond to smaller editions of plugins,
+   * and other module contains `plugin.xml` file with the same ID. 
+   * It's better to avoid such configurations, and include all optional parts as content modules in a single `plugin.xml`. 
+   */
+  val mainModulesOfAlternativePluginVariants: Set<String> = emptySet(),
+
+  /**
+   * Set of modules where a descriptor file named after the module is placed in META-INF directory, not in the resource root.
+   */
+  val modulesWithIncorrectlyPlacedModuleDescriptor: Set<String> = emptySet(),
+
+  /**
+   * Set of implementation classes of existing application-level and project-level components which shouldn't be reported as errors. 
+   */
+  val componentImplementationClassesToIgnore: Set<String> = emptySet(),
+
+  val pluginVariantsWithDynamicIncludes: List<PluginVariantWithDynamicIncludes> = emptyList(),
+)
+
+fun validatePluginModel(projectPath: Path, validationOptions: PluginValidationOptions = PluginValidationOptions()): PluginValidationResult {
+  val project = IntelliJProjectConfiguration.loadIntelliJProject(projectPath.toString())
+  return validatePluginModel(project, projectPath, validationOptions)
+}
+
+/**
+ * Runs [PluginModelValidator] on the specified [project] and returns the result.
+ */
+fun validatePluginModel(
+  project: JpsProject, projectHomePath: Path,
+  validationOptions: PluginValidationOptions = PluginValidationOptions(),
+): PluginValidationResult {
+  return PluginModelValidator(project = project, projectHomePath = projectHomePath, validationOptions = validationOptions).validate()
+}
+
+class PluginValidationResult internal constructor(
+  private val validationErrors: List<PluginValidationError>,
+  private val pluginIdToInfo: Map<String, ModuleInfo>,
+) {
+  val errors: List<Throwable>
+    get() = java.util.List.copyOf(validationErrors)
+
+  val namedFailures: List<NamedFailure>
+    get() {
+      return validationErrors.groupFailures { it.sourceModule.name }
+    }
+
+  fun graphAsString(projectHomePath: Path): CharSequence {
+    val stringWriter = StringWriter()
+    val writer = JsonFactory().createGenerator(stringWriter)
+    writer.useDefaultPrettyPrinter()
+    writer.use {
+      writer.obj {
+        val entries = pluginIdToInfo.entries.toMutableList()
+        entries.sortBy { it.value.sourceModule.name }
+        for (entry in entries) {
+          val item = entry.value
+          if (item.packageName == null && !hasContentOrDependenciesInV2Format(item.descriptor)) {
+            continue
+          }
+
+          writer.writeFieldName(item.sourceModule.name)
+          writeModuleInfo(writer, item, projectHomePath)
+        }
+      }
+    }
+    return stringWriter.buffer
+  }
+
+  fun writeGraph(outFile: Path, projectHomePath: Path) {
+    PluginGraphWriter(pluginIdToInfo, projectHomePath).write(outFile)
+  }
+}
+
+/**
+ * Performs checks of plugin and module descriptors in the source code of [project].
+ * The checks don't depend on the layout of plugins and don't require all modules to be compiled.
+ * There is [com.intellij.platform.buildScripts.testFramework.pluginModel.PluginDependenciesValidator] which checks dependencies of plugin
+ * modules.
+ */
+class PluginModelValidator(
+  private val project: JpsProject,
+  private val projectHomePath: Path,
+  private val validationOptions: PluginValidationOptions
+) {
+  private val pluginIdToInfo = LinkedHashMap<String, ModuleInfo>()
+  private val pluginAliases = HashSet<String>()
+  private val _errors = mutableListOf<PluginValidationError>()
+  private val xIncludeLoader =
+    LoadFromSourceXIncludeLoader(
+      prefixesOfPathsIncludedFromLibrariesViaXiInclude = validationOptions.prefixesOfPathsIncludedFromLibrariesViaXiInclude,
+      project = project,
+      parentDirectoriesPatterns = listOf("META-INF", "idea", "") + validationOptions.additionalPatternsOfDirectoriesContainingIncludedXmlFiles,
+    )
+
+  fun validate(): PluginValidationResult {
+    // 1. collect plugin and module file info set
+    val moduleDescriptorFileInfos = project.modules.mapNotNull { module ->
+      try {
+        createFileInfo(module)
+      }
+      catch (e: Exception) {
+        reportError("Failed to load descriptor for '${module.name}': ${e.message}", sourceModule = module)
+        return@mapNotNull null
+      }
+    }
+    
+    val sourceModuleNameToFileInfo = moduleDescriptorFileInfos.associateBy { it.sourceModule.name }
+    moduleDescriptorFileInfos.flatMapTo(pluginAliases) {
+      it.pluginDescriptor?.pluginAliases ?: emptySet()
+    } 
+    moduleDescriptorFileInfos.flatMapTo(pluginAliases) {
+      it.moduleDescriptor?.pluginAliases ?: emptySet()
+    } 
+
+    val moduleNameToInfo = HashMap<String, ModuleInfo>()
+
+    for ((sourceModuleName, moduleMetaInfo) in sourceModuleNameToFileInfo) {
+      checkModuleFileInfo(
+        moduleDescriptorFileInfo = moduleMetaInfo,
+        moduleName = sourceModuleName,
+        moduleNameToInfo = moduleNameToInfo,
+      )
+    }
+    val alternativeCorePluginMainModules = validationOptions.corePluginDescriptions.drop(1).mapTo(HashSet()) {
+      it.mainModuleName
+    }
+
+    // 2. process plugins - process content to collect modules
+    val allMainModulesOfPlugins = ArrayList<ModuleInfo>()
+    for ((sourceModuleName, moduleMetaInfo) in sourceModuleNameToFileInfo) {
+      // interested only in plugins
+      val descriptor = moduleMetaInfo.pluginDescriptor ?: continue
+      val descriptorFile = moduleMetaInfo.pluginDescriptorFile ?: continue
+
+      val id = descriptor.id
+               ?: descriptor.name
+      if (id == null) {
+        reportError(
+          message = "Plugin id is not specified",
+          sourceModule = moduleMetaInfo.sourceModule,
+          params = mapOf(
+            "descriptorFile" to descriptorFile
+          ),
+        )
+        continue
+      }
+
+      val moduleInfo = ModuleInfo(
+        pluginId = id,
+        name = null,
+        sourceModule = moduleMetaInfo.sourceModule,
+        descriptorFile = descriptorFile,
+        packageName = descriptor.`package`,
+        descriptor = descriptor,
+      )
+      allMainModulesOfPlugins.add(moduleInfo)
+      if (sourceModuleName !in alternativeCorePluginMainModules && sourceModuleName !in validationOptions.mainModulesOfAlternativePluginVariants) {
+        val prev = pluginIdToInfo.put(id, moduleInfo)
+        // todo how do we can exclude it automatically
+        if (prev != null) {
+          reportError(
+            "Duplicated plugin id: $id",
+            moduleMetaInfo.sourceModule,
+            mapOf(
+              "prev" to prev,
+              "current" to moduleInfo,
+            ),
+          )
+        }
+      }
+    }
+
+    for (pluginVariant in validationOptions.pluginVariantsWithDynamicIncludes) {
+      PlatformTestUtil.withSystemProperty<Throwable>(pluginVariant.systemPropertyName, pluginVariant.systemPropertyValue) {
+        val sourceModule = sourceModuleNameToFileInfo[pluginVariant.mainModuleName]?.sourceModule
+                           ?: error("Cannot find source module '${pluginVariant.mainModuleName}' specified in 'pluginVariantsWithDynamicIncludes'")
+        val pluginModuleInfo = createFileInfo(sourceModule)
+        if (pluginModuleInfo == null) {
+          reportError("Failed to load descriptor for '${sourceModule.name}'", sourceModule)
+          return@withSystemProperty
+        }
+        
+        val pluginDescriptor = pluginModuleInfo.pluginDescriptor
+        val pluginDescriptorFile = pluginModuleInfo.pluginDescriptorFile
+        if (pluginDescriptor == null || pluginDescriptorFile == null) {
+          reportError("Plugin descriptor is not found in '${pluginModuleInfo.sourceModule.name}'", sourceModule)
+          return@withSystemProperty
+        }
+
+        allMainModulesOfPlugins.add(ModuleInfo(
+          pluginId = pluginDescriptor.id,
+          name = pluginVariant.mainModuleName,
+          sourceModule = sourceModule,
+          descriptorFile = pluginDescriptorFile,
+          packageName = pluginDescriptor.`package`,
+          descriptor = pluginDescriptor,
+        ))
+      }
+    }
+    
+    for (pluginInfo in allMainModulesOfPlugins) {
+      checkPluginMainDescriptor(pluginInfo.descriptor, pluginInfo.sourceModule, pluginInfo)
+      checkContent(
+        contentElements = pluginInfo.descriptor.contentModules,
+        referencingModuleInfo = pluginInfo,
+        sourceModuleNameToFileInfo = sourceModuleNameToFileInfo,
+        moduleNameToInfo = moduleNameToInfo,
+      )
+      checkModuleElements(moduleDescriptor = pluginInfo.descriptor, sourceModule = pluginInfo.sourceModule, pluginInfo.descriptorFile)
+    }
+
+    val contentModuleToContainingPlugins = HashMap<String, MutableList<ModuleInfo>>()
+    for (pluginInfo in allMainModulesOfPlugins) {
+      pluginInfo.content.groupByTo(contentModuleToContainingPlugins, { it.name!! }, { pluginInfo })
+    }
+
+    // 3. check dependencies - we are aware about all modules now
+    for (pluginInfo in allMainModulesOfPlugins) {
+      val descriptor = pluginInfo.descriptor
+
+      for (incompatibleWithId in descriptor.incompatibleWith) {
+        if (incompatibleWithId !in pluginIdToInfo && incompatibleWithId !in pluginAliases 
+            && incompatibleWithId !in validationOptions.referencedPluginIdsOfExternalPlugins) {
+          reportError("'incompatible-with' refers to unknown plugin '$incompatibleWithId'", pluginInfo.sourceModule,
+                      mapOf("descriptorFile" to pluginInfo.descriptorFile))
+        }
+      }
+
+      val moduleNameToLoadingRule = pluginInfo.descriptor.contentModules
+        .associateBy({ it.name }, { it.loadingRule })
+      checkDependencies(
+        dependenciesElements = descriptor.dependencies,
+        referencingModuleInfo = pluginInfo,
+        referencingPluginInfo = pluginInfo,
+        moduleNameToInfo = moduleNameToInfo,
+        sourceModuleNameToFileInfo = sourceModuleNameToFileInfo,
+        contentModuleToContainingPlugins = contentModuleToContainingPlugins,
+        isMainModule = true,
+        contentModuleNameFromThisPluginToLoadingRule = moduleNameToLoadingRule,
+      )
+
+      val duplicateContentModules = pluginInfo.content.groupBy { it.name }.filter { it.value.size > 1 }.keys
+      if (duplicateContentModules.isNotEmpty()) {
+        reportError(
+          "Plugin '${pluginInfo.pluginId}' has duplicated content modules declarations: ${duplicateContentModules.joinToString()}",
+          pluginInfo.sourceModule,
+          mapOf(
+            "descriptorFile" to pluginInfo.descriptorFile,
+            "duplicateContentModules" to duplicateContentModules.joinToString(),
+          ),
+        )
+      }
+
+      for (contentModuleInfo in pluginInfo.content) {
+        checkDependencies(
+          dependenciesElements = contentModuleInfo.descriptor.dependencies,
+          referencingModuleInfo = contentModuleInfo,
+          referencingPluginInfo = pluginInfo,
+          moduleNameToInfo = moduleNameToInfo,
+          sourceModuleNameToFileInfo = sourceModuleNameToFileInfo,
+          contentModuleToContainingPlugins = contentModuleToContainingPlugins,
+          isMainModule = false,
+          contentModuleNameFromThisPluginToLoadingRule = moduleNameToLoadingRule,
+        )
+
+        if (contentModuleInfo.descriptor.depends.isNotEmpty()) {
+          reportError(
+            "Old format must be not used for a module but `depends` tag is used",
+            pluginInfo.sourceModule,
+            mapOf(
+              "descriptorFile" to contentModuleInfo.descriptorFile,
+              "depends" to contentModuleInfo.descriptor.depends.first(),
+            ),
+          )
+        }
+      }
+
+      // in the end, after processing content and dependencies
+      checkDepends(pluginInfo, descriptor)
+    }
+
+    return PluginValidationResult(_errors, pluginIdToInfo)
+  }
+
+  private fun checkDepends(
+    pluginInfo: ModuleInfo,
+    descriptor: RawPluginDescriptor,
+  ) {
+    val dependsPerTarget = descriptor.depends.groupBy { it.pluginId }
+    for ((target, depends) in dependsPerTarget.filter { (_, depends) -> depends.any { it.isOptional } && depends.any { !it.isOptional } }) {
+      if (pluginInfo.sourceModule.name in setOf("intellij.android.plugin.descriptor", "intellij.rider.plugins.android")) continue
+      reportError(
+        message = "Both optional and strict <depends> found targeting the plugin '${target}'.",
+        sourceModule = pluginInfo.sourceModule,
+        params = mapOf(
+          "descriptorFile" to pluginInfo.descriptorFile,
+          "depends" to depends,
+        )
+      )
+    }
+
+    if (validationOptions.reportDependsTagInPluginXmlWithPackageAttribute && pluginInfo.packageName != null) {
+      descriptor.depends.firstOrNull { !it.isOptional }?.let {
+        reportError(
+          "The old format should not be used for a plugin with the specified package prefix (${pluginInfo.packageName}), but `depends` tag is used." +
+          " Please use the new format (see https://github.com/JetBrains/intellij-community/blob/master/docs/plugin.md#the-dependencies-element)",
+          pluginInfo.sourceModule,
+          mapOf(
+            "descriptorFile" to pluginInfo.descriptorFile,
+            "depends" to it,
+          ),
+        )
+      }
+    }
+  }
+
+  private fun checkDependencies(
+    dependenciesElements: List<DependenciesElement>,
+    referencingModuleInfo: ModuleInfo,
+    referencingPluginInfo: ModuleInfo,
+    moduleNameToInfo: Map<String, ModuleInfo>,
+    sourceModuleNameToFileInfo: Map<String, ModuleDescriptorFileInfo>,
+    contentModuleToContainingPlugins: HashMap<String, MutableList<ModuleInfo>>,
+    isMainModule: Boolean,
+    contentModuleNameFromThisPluginToLoadingRule: Map<String, ModuleLoadingRule>,
+  ) {
+    val moduleDependenciesCount = dependenciesElements.count { 
+      it is DependenciesElement.ModuleDependency || it is DependenciesElement.PluginDependency && it.pluginId.startsWith("com.intellij.modules.")
+    }
+    
+    for (child in dependenciesElements) {
+
+      fun registerError(message: String, fix: String? = null) {
+        reportError(
+          message,
+          referencingModuleInfo.sourceModule,
+          mapOf(
+            "entry" to child,
+            "referencingDescriptorFile" to referencingModuleInfo.descriptorFile,
+          ),
+          fix
+        )
+      }
+
+      when (child) {
+        is DependenciesElement.PluginDependency -> {
+          // todo check that the referenced plugin exists
+          val id = child.pluginId
+          if (id == "com.intellij.modules.java") {
+            registerError("Use com.intellij.java id instead of com.intellij.modules.java")
+            continue
+          }
+          if (id == "com.intellij.modules.platform") {
+            // todo: remove this check when MP-7413 is fixed in the plugin verifier version used at the Marketplace
+            if (moduleDependenciesCount > 1) {
+              registerError("No need to specify dependency on $id")
+            }
+            continue
+          }
+          if (id == referencingPluginInfo.pluginId) {
+            //todo: uncomment and fix violations
+            //registerError("Do not add dependency on a parent plugin")
+            continue
+          }
+
+          val dependency = pluginIdToInfo[id]
+          if (dependency == null 
+              && id !in validationOptions.referencedPluginIdsOfExternalPlugins
+              && id !in pluginAliases
+              && IdeaPluginOsRequirement.fromModuleId(PluginId.getId(id)) == null) {
+            registerError("Plugin not found: $id")
+            continue
+          }
+
+          val ref = Reference(
+            name = id,
+            isPlugin = true,
+            moduleInfo = dependency
+          )
+          if (referencingModuleInfo.dependencies.contains(ref)) {
+            registerError("Dependency on '$id' is already declared in ${referencingModuleInfo.descriptorFile.name}", fix = "Remove duplicating dependency on '$id'")
+            continue
+          }
+          referencingModuleInfo.dependencies.add(ref)
+          continue
+        }
+        is DependenciesElement.ModuleDependency -> {
+          val moduleName = child.moduleName
+          val moduleInfo = moduleNameToInfo.get(moduleName)
+          if (moduleInfo == null) {
+            val moduleDescriptorFileInfo = sourceModuleNameToFileInfo.get(moduleName)
+            if (moduleDescriptorFileInfo != null) {
+              if (moduleDescriptorFileInfo.pluginDescriptor != null) {
+                registerError(
+                  message = "Dependency on plugin must be specified using `plugin` and not `module`",
+                  fix = """
+                        Change dependency element to:
+                        
+                        <plugin id="${moduleDescriptorFileInfo.pluginDescriptor.id}"/>
+                      """,
+                )
+                continue
+              }
+            }
+            registerError("Module not found: $moduleName")
+            continue
+          }
+
+          val containingPlugins = contentModuleToContainingPlugins[moduleName]
+          if (containingPlugins == null || containingPlugins.isEmpty()) {
+            registerError("""
+              |Module '$moduleName' is not registered as a content module, but used as a dependency.
+              |Either convert it to a content module, or use dependency on the plugin which includes it instead.
+              |""".trimMargin())
+            continue
+          }
+          val loadingRule = contentModuleNameFromThisPluginToLoadingRule[moduleName]
+          when {
+            isMainModule && loadingRule != null -> {
+              registerError("""
+                        |The main module of plugin '${referencingPluginInfo.pluginId}' declares dependency on a content module '$moduleName' registered 
+                        |in the same plugin. Such dependencies aren't allowed.
+                        |To fix the problem, extract relevant code to a separate content module and move the dependency to it.
+                        |""".trimMargin())
+              continue
+            }
+            !isMainModule && loadingRule == ModuleLoadingRule.OPTIONAL 
+              && moduleName != "intellij.platform.backend" -> { // remove this check when IJPL-201428 is fixed
+                
+              val thisModuleName = referencingModuleInfo.name ?: error("Module name is not specified for $referencingModuleInfo")
+              val thisLoadingRule = contentModuleNameFromThisPluginToLoadingRule.getValue(thisModuleName)
+              val problemDescription = when (thisLoadingRule) {
+                ModuleLoadingRule.EMBEDDED ->
+                  "Since optional modules have implicit dependencies on the main module, this creates a circular dependency and the plugin won't load."
+                ModuleLoadingRule.REQUIRED ->
+                  "This actually makes '${moduleName}' required as well (the plugin won't load if it's not available)."
+                else -> null
+              }
+              if (problemDescription != null) {
+                registerError("""
+                    |The content module '$thisModuleName' is registered as '${thisLoadingRule.name.lowercase()}', but it depends on the module '$moduleName' which is declared as optional
+                    |in the same plugin '${referencingPluginInfo.pluginId}'.
+                    |$problemDescription
+                    |To fix the problem, you can do one of the following:
+                    | * set 'loading="required"' for '$moduleName',
+                    | * set 'loading="optional"' for '$thisModuleName',
+                    | * remove the dependency on '$moduleName' from '${referencingModuleInfo.descriptorFile.name}', if it's not needed.
+                    |""".trimMargin())
+              }
+            }
+          }
+          
+          referencingModuleInfo.dependencies.add(Reference(moduleName, isPlugin = false, moduleInfo))
+          if (SystemProperties.getBooleanProperty("intellij.plugin.model.check.module.visibility", false)) {
+            when (moduleInfo.descriptor.moduleVisibility) {
+              ModuleVisibility.PRIVATE -> {
+                val differentContainingPlugin = containingPlugins.find { it.pluginId != referencingPluginInfo.pluginId }
+                if (differentContainingPlugin != null) {
+                  registerError("""
+                  |Module '$moduleName' has 'private' (default) visibility in '${differentContainingPlugin.pluginId}' but it is used as a dependency in 
+                  |a plugin '${referencingPluginInfo.pluginId}'.
+                  |Use 'internal' visibility instead by adding 'visibility="internal"' to the root tag of $moduleName.xml.
+                  |""".trimMargin())
+                }
+              }
+              ModuleVisibility.INTERNAL -> {
+                val containingPluginFromAnotherNamespace = containingPlugins.find { it.descriptor.namespace != referencingPluginInfo.descriptor.namespace }
+                if (containingPluginFromAnotherNamespace != null) {
+                  registerError("""
+                  |Module '$moduleName' has 'internal' visibility in '${containingPluginFromAnotherNamespace.pluginId}' with namespace '${containingPluginFromAnotherNamespace.descriptor.namespace}' but it is used as a dependency in 
+                  |a plugin '${referencingPluginInfo.pluginId}' from another namespace '${referencingPluginInfo.descriptor.namespace}'.
+                  |Use 'public' visibility instead by adding 'visibility="public"' to the root tag of $moduleName.xml.
+                """.trimMargin())
+                }
+              }
+              ModuleVisibility.PUBLIC -> {}
+            }
+          }
+
+          for (dependsElement in referencingModuleInfo.descriptor.depends) {
+            if (dependsElement.configFile?.removePrefix("/META-INF/") == moduleInfo.descriptorFile.fileName.toString()) {
+              registerError("Module, that used as dependency, must be not specified in `depends`")
+              break
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // For plugin two variants:
+  // 1) depends + dependency on plugin in a referenced descriptor = optional descriptor. In old format: depends tag
+  // 2) no depends + no dependency on plugin in a referenced descriptor = directly injected into plugin (separate classloader is not created
+  // during a transition period). In old format: xi:include (e.g. <xi:include href="dockerfile-language.xml"/>).
+  private fun checkContent(
+    contentElements: List<ContentModuleElement>,
+    referencingModuleInfo: ModuleInfo,
+    sourceModuleNameToFileInfo: Map<String, ModuleDescriptorFileInfo>,
+    moduleNameToInfo: MutableMap<String, ModuleInfo>
+  ) {
+    val nonPrivateModules = ArrayList<String>()
+    for (contentElement in contentElements) {
+      fun registerError(message: String, additionalParams: Map<String, Any?> = emptyMap()) {
+        reportError(
+          message,
+          referencingModuleInfo.sourceModule,
+          mapOf(
+            "entry" to contentElement,
+            "referencingDescriptorFile" to referencingModuleInfo.descriptorFile,
+          ) + additionalParams,
+        )
+      }
+
+      val moduleName = contentElement.name
+
+      if (moduleName == "intellij.platform.commercial.verifier") {
+        registerError("intellij.platform.commercial.verifier is not supposed to be used as content of plugin")
+        continue
+      }
+
+      // ignore null - getModule reports error
+      val moduleDescriptorFileInfo = getModuleDescriptorFileInfo(
+        moduleName = moduleName,
+        moduleLoadingRule = contentElement.loadingRule,
+        referencingModuleInfo = referencingModuleInfo,
+        sourceModuleNameToFileInfo = sourceModuleNameToFileInfo
+      )
+      if (moduleDescriptorFileInfo == null) {
+        continue
+      }
+
+      val moduleDescriptor = moduleDescriptorFileInfo.moduleDescriptor
+      if (moduleDescriptor == null) {
+        registerError("No module descriptor ($moduleDescriptorFileInfo)")
+        continue
+      }
+      if (moduleDescriptor.moduleVisibility != ModuleVisibility.PRIVATE) {
+        nonPrivateModules.add(moduleName)
+      }
+      val moduleInfo = checkModuleFileInfo(moduleDescriptorFileInfo, moduleName, moduleNameToInfo) ?: continue
+      referencingModuleInfo.content.add(moduleInfo)
+
+      // check that not specified using the "depends" tag
+      for (dependsElement in referencingModuleInfo.descriptor.depends) {
+        if (dependsElement.configFile?.removePrefix("/META-INF/") == moduleInfo.descriptorFile.fileName.toString()) {
+          registerError(
+            "Module must be not specified in `depends`.",
+            mapOf(
+              "referencedDescriptorFile" to moduleInfo.descriptorFile
+            ),
+          )
+          continue
+        }
+      }
+
+      checkContentModuleUnexpectedElements(moduleDescriptor, referencingModuleInfo.sourceModule, moduleInfo)
+      checkModuleElements(moduleDescriptor, moduleInfo.sourceModule, moduleInfo.descriptorFile)
+
+      if (moduleDescriptor.moduleVisibility != ModuleVisibility.PUBLIC && moduleDescriptor.pluginAliases.isNotEmpty()) {
+        val aliases =
+          if (moduleDescriptor.pluginAliases.size > 1) "${moduleDescriptor.pluginAliases.size} plugin aliases (${moduleDescriptor.pluginAliases.joinToString()})"
+          else "a plugin alias '${moduleDescriptor.pluginAliases.first()}'"
+        registerError("""
+          |Module '$moduleName' has '${moduleDescriptor.moduleVisibility.name.lowercase()}' visibility but it declares $aliases so
+          |actually any module may depend on it using <dependencies><plugin> or <depends> tag.
+          |If this is intended, change visibility of '$moduleName' to 'public'.
+        """.trimMargin())
+      }
+    }
+
+    if (nonPrivateModules.isNotEmpty() && referencingModuleInfo.descriptor.namespace == null) {
+      reportError("""
+        |Namespace is required for plugins with non-private content modules. 
+        |However, plugin '${referencingModuleInfo.pluginId}' has ${if (nonPrivateModules.size > 1) "${nonPrivateModules.size} non-private modules" else "a non-private module '${nonPrivateModules.single()}'"},
+        |but doesn't specify 'namespace' attribute in 'content' tag.
+        """.trimMargin(),
+                  referencingModuleInfo.sourceModule,
+                  mapOf(
+                    "referencedDescriptorFile" to referencingModuleInfo.descriptorFile,
+                    "nonPrivateModules" to nonPrivateModules.joinToString(),
+                  ))
+    }
+  }
+
+  /**
+   * Checks elements in the main module or a content module
+   */
+  private fun checkModuleElements(moduleDescriptor: RawPluginDescriptor, sourceModule: JpsModule, descriptorFile: Path) {
+    fun reportError(message: String) {
+      reportError(
+        message = message,
+        sourceModule = sourceModule,
+        mapOf(
+          "descriptorFile" to descriptorFile,
+        ),
+      )
+    }
+
+    for (extensionPointElement in moduleDescriptor.moduleElementsContainer.extensionPoints) {
+      reportError("""
+                    |Module-level extension point '$extensionPointElement' is defined in '${sourceModule.name}'.  
+                    |Module-level extension points are deprecated in general and forbidden in intellij monorepo.
+                    |Use application-level or project-level extension point, and pass 'Module' instance as a parameter if needed.
+                    |""".trimMargin())
+    }
+    for (componentElement in moduleDescriptor.moduleElementsContainer.components) {
+      reportError("""
+          |Module-level component '$componentElement' is defined in '${sourceModule.name}'.
+          |Module-level components are deprecated in general and forbidden in intellij monorepo.
+          |Use application-level or project-level services instead, and pass 'Module' instance as a parameter if needed.
+        """.trimMargin()
+      )
+    }
+    for (listenerElement in moduleDescriptor.moduleElementsContainer.listeners) {
+      reportError("Module-level listener '$listenerElement' is defined in '${sourceModule.name}', but they aren't supported.")
+    }
+    for (componentElement in moduleDescriptor.projectElementsContainer.components) {
+      if (componentElement.implementationClass !in validationOptions.componentImplementationClassesToIgnore) {
+        reportError("""
+        |Project-level component '$componentElement' is defined in '${sourceModule.name}'.
+        |Project-level components are deprecated in general and it's forbidden to add new ones in intellij monorepo.
+        |Migrate it as described at https://plugins.jetbrains.com/docs/intellij/plugin-components.html.
+      """.trimMargin())
+      }
+    }
+    for (componentElement in moduleDescriptor.appElementsContainer.components) {
+      if (componentElement.implementationClass !in validationOptions.componentImplementationClassesToIgnore) {
+        reportError("""
+          |Application-level component '$componentElement' is defined in '${sourceModule.name}'.
+          |Application-level components are deprecated in general and it's forbidden to add new ones in intellij monorepo.
+          |Migrate it as described at https://plugins.jetbrains.com/docs/intellij/plugin-components.html.
+        """.trimMargin())
+      }
+    }
+  }
+
+  // TODO same for depends
+  private fun checkContentModuleUnexpectedElements(
+    moduleDescriptor: RawPluginDescriptor,
+    sourceModule: JpsModule,
+    moduleInfo: ModuleInfo,
+  ) {
+    ContentModuleDescriptor.reportContentModuleUnexpectedElements(moduleDescriptor) {
+      reportError(
+        "Element '$it' has no effect in a content module descriptor",
+        sourceModule,
+        mapOf(
+          "referencedDescriptorFile" to moduleInfo.descriptorFile
+        )
+      )
+    }
+  }
+
+  private val namespaceRegex = Regex("^[a-zA-Z0-9]+([_-][a-zA-Z0-9]+)*$")
+  private val namespaceAssociatedWithJetBrainsVendor = "jetbrains"
+
+  private fun checkPluginMainDescriptor(
+    pluginDescriptor: RawPluginDescriptor,
+    sourceModule: JpsModule,
+    moduleInfo: ModuleInfo,
+  ) {
+    PluginMainDescriptor.reportMainDescriptorUnexpectedElements(pluginDescriptor) {
+      reportError(
+        "Element '$it' has no effect in a plugin main descriptor",
+        sourceModule,
+        mapOf(
+          "referencedDescriptorFile" to moduleInfo.descriptorFile
+        )
+      )
+    }
+    val namespace = pluginDescriptor.namespace
+    if (namespace != null) {
+      when {
+        pluginDescriptor.vendor == "JetBrains" && namespace != namespaceAssociatedWithJetBrainsVendor -> {
+          reportError("""
+                       |Plugin '${pluginDescriptor.id}' has JetBrains as vendor, but specifies namespace '$namespace' for its content modules which isn't associated with JetBrains at the Marketplace.
+                       |Use namespace="$namespaceAssociatedWithJetBrainsVendor" for JetBrains plugins.
+                       """.trimMargin(),
+                      sourceModule,
+                      mapOf(
+                        "referencedDescriptorFile" to moduleInfo.descriptorFile
+                      )
+          )
+        }
+        !namespaceRegex.matches(namespace) || namespace.length !in 5..30 -> {
+          reportError(
+            "Invalid namespace format: '$namespace'. Namespace must start with a letter or number and can contain letters, numbers, underscores, or hyphens, and must be between 5 and 30 characters long.",
+            sourceModule,
+            mapOf(
+              "referencedDescriptorFile" to moduleInfo.descriptorFile
+            )
+          )
+        }
+      }
+    }
+  }
+
+  private fun checkModuleFileInfo(
+    moduleDescriptorFileInfo: ModuleDescriptorFileInfo,
+    moduleName: String,
+    moduleNameToInfo: MutableMap<String, ModuleInfo>,
+  ): ModuleInfo? {
+    val moduleDescriptor = moduleDescriptorFileInfo.moduleDescriptor ?: return null
+
+    val moduleInfo = ModuleInfo(
+      pluginId = null,
+      name = moduleName,
+      sourceModule = moduleDescriptorFileInfo.sourceModule,
+      descriptorFile = moduleDescriptorFileInfo.moduleDescriptorFile!!,
+      packageName = moduleDescriptor.`package`,
+      descriptor = moduleDescriptor,
+    )
+    moduleNameToInfo.put(moduleName, moduleInfo)
+    return moduleInfo
+  }
+
+  private fun getModuleDescriptorFileInfo(
+    moduleName: String,
+    moduleLoadingRule: ModuleLoadingRule,
+    referencingModuleInfo: ModuleInfo,
+    sourceModuleNameToFileInfo: Map<String, ModuleDescriptorFileInfo>
+  ): ModuleDescriptorFileInfo? {
+    var module = sourceModuleNameToFileInfo.get(moduleName.removeSuffix("._test"))
+    if (module != null) {
+      return module
+    }
+
+    val containingModuleName = moduleName.substringBefore('/')
+    module = sourceModuleNameToFileInfo[containingModuleName]
+    if (module == null) {
+      if (moduleLoadingRule == ModuleLoadingRule.REQUIRED || moduleLoadingRule == ModuleLoadingRule.EMBEDDED || !validationOptions.skipUnresolvedOptionalContentModules) {
+        reportError("Cannot find module $containingModuleName", referencingModuleInfo.sourceModule, mapOf(
+          "referencingDescriptorFile" to referencingModuleInfo.descriptorFile
+        ))
+      }
+      return null
+    }
+
+    val fileName = "${moduleName.replace('/', '.')}.xml"
+    val result = loadFileInModule(sourceModule = module.sourceModule, fileName = fileName)
+    if (result == null) {
+      val resourceRootPath = module.sourceModule.getSourceRoots(JavaResourceRootType.RESOURCE).firstOrNull()?.path
+      reportError(
+        message = "Module ${module.sourceModule.name} doesn't have descriptor file",
+        sourceModule = referencingModuleInfo.sourceModule,
+        params = mapOf(
+          "expectedFile" to fileName,
+          "referencingDescriptorFile" to referencingModuleInfo.descriptorFile,
+        ),
+        fix = resourceRootPath?.let { """
+              Create file $fileName in ${projectHomePath.relativize(resourceRootPath).invariantSeparatorsPathString}
+              with content:
+              
+              <idea-plugin package="REPLACE_BY_MODULE_PACKAGE">
+              </idea-plugin>
+            """
+        }
+      )
+    }
+    return result
+  }
+
+  private fun createFileInfo(module: JpsModule): ModuleDescriptorFileInfo? {
+    if (module.name !in validationOptions.modulesWithIncorrectlyPlacedModuleDescriptor) {
+      for (sourceRoot in module.productionSourceRoots) {
+        val moduleXml = sourceRoot.findFile("META-INF/${module.name}.xml")
+        if (moduleXml != null) {
+          reportError(
+            "Module descriptor must be in the root of module root",
+            module,
+            mapOf(
+              "module" to module.name,
+              "moduleDescriptor" to moduleXml,
+            ),
+          )
+        }
+      }
+    }
+
+    val customRootPluginXmlFileName = validationOptions.corePluginDescriptions.find { it.mainModuleName == module.name }?.rootPluginXmlName
+    val pluginFileName = customRootPluginXmlFileName ?: "plugin.xml"
+
+    val pluginDescriptors =
+      module.productionSourceRoots.mapNotNullTo(ArrayList()) { sourceRoot ->
+        val pluginDescriptorFile = sourceRoot.findFile("META-INF/$pluginFileName") ?: return@mapNotNullTo null 
+        loadRawPluginDescriptor(pluginDescriptorFile)?.let { pluginDescriptorFile to it }
+      }
+
+    if (customRootPluginXmlFileName != null && pluginDescriptors.isEmpty()) {
+      reportError(
+        message = "Cannot find $customRootPluginXmlFileName in ${module.name}",
+        sourceModule = module,
+      )
+    }
+    
+    val moduleDescriptors =
+      module.productionSourceRoots.mapNotNullTo(ArrayList()) { sourceRoot ->
+        val moduleDescriptorFile = sourceRoot.findFile("${module.name}.xml") ?: return@mapNotNullTo null
+        loadRawPluginDescriptor(moduleDescriptorFile)?.let { moduleDescriptorFile to it }
+      }
+
+    if (pluginDescriptors.size > 1) {
+      reportError(
+        "Duplicated plugin.xml",
+        module,
+        mapOf(
+          "module" to module.name,
+          "firstPluginDescriptor" to pluginDescriptors[0].first,
+          "secondPluginDescriptor" to pluginDescriptors[1].first,
+        ),
+      )
+      return null
+    }
+    if (moduleDescriptors.size > 1) {
+      reportError(
+        "Duplicated module descriptor",
+        module,
+        mapOf(
+          "module" to module.name,
+          "firstDescriptor" to moduleDescriptors[0].first,
+          "secondDescriptor" to moduleDescriptors[1].first,
+        )
+      )
+    }
+
+    val testModuleDescriptors =
+      module.testSourceRoots.mapNotNullTo(ArrayList()) { sourceRoot ->
+        val moduleDescriptorFile = sourceRoot.findFile("${module.name}._test.xml") ?: return@mapNotNullTo null
+        loadRawPluginDescriptor(moduleDescriptorFile)?.let { moduleDescriptorFile to it }
+      }
+
+    val moduleDescriptorWithFile = (moduleDescriptors + testModuleDescriptors).firstOrNull()
+    val moduleDescriptorFile = moduleDescriptorWithFile?.first
+    val moduleDescriptor = moduleDescriptorWithFile?.second
+    val pluginDescriptorFile = pluginDescriptors.singleOrNull()?.first
+    val pluginDescriptor = pluginDescriptors.singleOrNull()?.second
+    
+    //todo: this is violated in some modules; maybe we should extract plugin.xml to a separate module and uncomment this.
+    /*
+    if (pluginDescriptorFile != null && moduleDescriptorFile != null) {
+      reportError(
+        "Module cannot have both plugin.xml and module descriptor",
+        module,
+        mapOf(
+          "module" to module.name,
+          "pluginDescriptor" to pluginDescriptorFile,
+          "moduleDescriptor" to moduleDescriptorFile,
+        ),
+      ))
+    }
+    */
+
+    return ModuleDescriptorFileInfo(
+      sourceModule = module,
+      moduleDescriptor = moduleDescriptor,
+      moduleDescriptorFile = moduleDescriptorFile,
+      pluginDescriptor = pluginDescriptor,
+      pluginDescriptorFile = pluginDescriptorFile,
+    )
+  }
+
+  private fun loadRawPluginDescriptor(file: Path): RawPluginDescriptor? {
+    if (!file.exists()) return null
+    
+    return loadRawPluginDescriptorInTest(file, xIncludeLoader)
+  }
+
+  private fun loadFileInModule(sourceModule: JpsModule, fileName: String): ModuleDescriptorFileInfo? {
+    for (sourceRoot in sourceModule.productionSourceRoots) {
+      val moduleDescriptorFile = sourceRoot.findFile(fileName) ?: continue
+      val moduleDescriptor = loadRawPluginDescriptor(moduleDescriptorFile) ?: continue
+      return ModuleDescriptorFileInfo(
+        sourceModule = sourceModule,
+        moduleDescriptor = moduleDescriptor,
+        moduleDescriptorFile = moduleDescriptorFile,
+      )
+    }
+    return null
+  }
+
+  private fun reportError(
+    message: String,
+    sourceModule: JpsModule,
+    params: Map<String, Any?> = mapOf(),
+    fix: String? = null,
+  ) {
+    _errors.add(PluginValidationError(
+      params.entries.joinToString(
+        prefix = "$message (\n  ",
+        separator = ",\n  ",
+        postfix = "\n)" + (fix?.let { "\n\nProposed fix:\n\n" + fix.trimIndent() + "\n\n" } ?: "")
+      ) {
+        it.key + "=" + paramValueToString(it.value)
+      },
+      sourceModule
+    ))
+  }
+
+  private fun paramValueToString(value: Any?): String {
+    return when (value) {
+      is Path -> projectHomePath.relativize(value).invariantSeparatorsPathString
+      else -> value.toString()
+    }
+  }
+}
+
+internal data class ModuleInfo(
+  @JvmField val pluginId: String?,
+  @JvmField val name: String?,
+  @JvmField val sourceModule: JpsModule,
+  @JvmField val descriptorFile: Path,
+  @JvmField val packageName: String?,
+
+  @JvmField val descriptor: RawPluginDescriptor,
+) {
+  @JvmField
+  val content = mutableListOf<ModuleInfo>()
+  @JvmField
+  val dependencies = mutableListOf<Reference>()
+
+  val isPlugin: Boolean
+    get() = pluginId != null
+}
+
+internal data class Reference(@JvmField val name: String, @JvmField val isPlugin: Boolean, @JvmField val moduleInfo: ModuleInfo?)
+
+private data class ModuleDescriptorFileInfo(
+  @JvmField val sourceModule: JpsModule,
+
+  @JvmField val moduleDescriptor: RawPluginDescriptor? = null,
+  @JvmField val moduleDescriptorFile: Path? = null,
+  @JvmField val pluginDescriptorFile: Path? = null,
+  @JvmField val pluginDescriptor: RawPluginDescriptor? = null,
+)
+
+private fun writeModuleInfo(writer: JsonGenerator, item: ModuleInfo, projectHomePath: Path) {
+  writer.obj {
+    writer.writeStringField("name", item.name ?: item.sourceModule.name)
+    writer.writeStringField("package", item.packageName)
+    writer.writeStringField("descriptor", projectHomePath.relativize(item.descriptorFile).invariantSeparatorsPathString)
+    if (!item.content.isEmpty()) {
+      writer.array("content") {
+        for (child in item.content) {
+          writeModuleInfo(writer, child, projectHomePath)
+        }
+      }
+    }
+
+    if (!item.dependencies.isEmpty()) {
+      writer.array("dependencies") {
+        writeDependencies(item.dependencies, writer)
+      }
+    }
+  }
+}
+
+private fun writeDependencies(items: List<Reference>, writer: JsonGenerator) {
+  for (entry in items) {
+    writer.obj {
+      writer.writeStringField(if (entry.isPlugin) "plugin" else "module", entry.name)
+    }
+  }
+}
+
+internal class PluginValidationError(message: String, val sourceModule: JpsModule) : RuntimeException(message)
+
+internal fun hasContentOrDependenciesInV2Format(descriptor: RawPluginDescriptor): Boolean {
+  return descriptor.contentModules.isNotEmpty() || descriptor.dependencies.isNotEmpty()
+}
+
+private val JpsModule.productionSourceRoots: Sequence<JpsModuleSourceRoot>
+  get() = sourceRoots.asSequence().filter { !it.rootType.isForTests }
+
+private val JpsModule.testSourceRoots: Sequence<JpsModuleSourceRoot>
+  get() = sourceRoots.asSequence().filter { it.rootType.isForTests }
+
+private fun JpsModuleSourceRoot.findFile(relativePath: String): Path? {
+  return JpsJavaExtensionService.getInstance().findSourceFile(this, relativePath)
+}

@@ -1,0 +1,28 @@
+<component name="libraryTable">
+  <library name="bouncy-castle-provider" type="repository">
+    <properties maven-id="org.bouncycastle:bcpkix-jdk18on:1.81">
+      <verification>
+        <artifact url="file://$MAVEN_REPOSITORY$/org/bouncycastle/bcpkix-jdk18on/1.81/bcpkix-jdk18on-1.81.jar">
+          <sha256sum>b38c604871f3690109a3c00982d9145634125de3365a817ba16eb90d88e242c9</sha256sum>
+        </artifact>
+        <artifact url="file://$MAVEN_REPOSITORY$/org/bouncycastle/bcutil-jdk18on/1.81.1/bcutil-jdk18on-1.81.1.jar">
+          <sha256sum>c7c5bea9de6625d66b5bce347c59ada8454a613f1979fd6a12abcde286790d46</sha256sum>
+        </artifact>
+        <artifact url="file://$MAVEN_REPOSITORY$/org/bouncycastle/bcprov-jdk18on/1.81.1/bcprov-jdk18on-1.81.1.jar">
+          <sha256sum>e1cd291bf385a7c791a6f93192bed56d012a6bf6bdb972c2dfedaa95de2ed298</sha256sum>
+        </artifact>
+      </verification>
+    </properties>
+    <CLASSES>
+      <root url="jar://$MAVEN_REPOSITORY$/org/bouncycastle/bcpkix-jdk18on/1.81/bcpkix-jdk18on-1.81.jar!/" />
+      <root url="jar://$MAVEN_REPOSITORY$/org/bouncycastle/bcutil-jdk18on/1.81.1/bcutil-jdk18on-1.81.1.jar!/" />
+      <root url="jar://$MAVEN_REPOSITORY$/org/bouncycastle/bcprov-jdk18on/1.81.1/bcprov-jdk18on-1.81.1.jar!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES>
+      <root url="jar://$MAVEN_REPOSITORY$/org/bouncycastle/bcpkix-jdk18on/1.81/bcpkix-jdk18on-1.81-sources.jar!/" />
+      <root url="jar://$MAVEN_REPOSITORY$/org/bouncycastle/bcutil-jdk18on/1.81.1/bcutil-jdk18on-1.81.1-sources.jar!/" />
+      <root url="jar://$MAVEN_REPOSITORY$/org/bouncycastle/bcprov-jdk18on/1.81.1/bcprov-jdk18on-1.81.1-sources.jar!/" />
+    </SOURCES>
+  </library>
+</component>

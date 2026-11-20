@@ -1,0 +1,28 @@
+<idea-plugin visibility="internal">
+  <extensions defaultExtensionNs="com.intellij">
+    <applicationService serviceInterface="com.intellij.platform.eel.provider.LocalWindowsEelApi"
+                        serviceImplementation="com.intellij.platform.eel.impl.local.LocalWindowsEelApiImpl"/>
+    <applicationService serviceInterface="com.intellij.platform.eel.provider.LocalPosixEelApi"
+                        serviceImplementation="com.intellij.platform.eel.impl.local.LocalPosixEelApiImpl"/>
+
+    <applicationService serviceInterface="com.intellij.platform.eel.provider.MultiRoutingFileSystemBackend$InitializationService"
+                        serviceImplementation="com.intellij.platform.eel.impl.fs.EelMultiRoutingFileSystemBackendInitializationService"/>
+    <registryKey
+      description="Using incremental walking transfer for IJent"
+      key="ijent.incremental.walking.transfer"
+      restartRequired="false"
+      defaultValue="false"/>
+
+    <advancedSetting
+      id="container.environments.env.var.shell.mode"
+      enumClass="com.intellij.platform.eel.impl.settings.EnvVarShellMode"
+      default="LOGIN_INTERACTIVE"
+      bundle="messages.EelImplBundle"
+      groupKey="advanced.settings.container.environments"
+    />
+  </extensions>
+  <extensionPoints>
+    <extensionPoint name="multiRoutingFileSystemBackend" interface="com.intellij.platform.eel.provider.MultiRoutingFileSystemBackend"
+                    dynamic="true"/>
+  </extensionPoints>
+</idea-plugin>

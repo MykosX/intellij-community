@@ -1,0 +1,48 @@
+{
+  "inspections": [
+    {
+      "id": "MavenDuplicateDependenciesInspection",
+      "codeQualityCategory": "Sanity"
+    },
+    {
+      "id": "MavenModelInspection",
+      "codeQualityCategory": "Sanity"
+    },
+    {
+      "id": "MavenRedundantGroupId",
+      "codeQualityCategory": "Sanity"
+    },
+    {
+      "id": "MavenRedundantVersion",
+      "codeQualityCategory": "Sanity"
+    },
+    {
+      "id": "MavenDuplicatePluginInspection",
+      "codeQualityCategory": "Sanity"
+    },
+    {
+      "id": "MavenParentMissedVersionInspection",
+      "codeQualityCategory": "Sanity"
+    },
+    {
+      "id": "Maven4RedundantParentCoordinates",
+      "codeQualityCategory": "Sanity"
+    },
+    {
+      "id": "MavenPropertyInParent",
+      "codeQualityCategory": "Reliability"
+    },
+    {
+      "id": "MavenModelVersionMissed",
+      "codeQualityCategory": "Reliability"
+    },
+    {
+      "id": "MavenNewElementsInOldSchema",
+      "codeQualityCategory": "Reliability"
+    },
+    {
+      "id": "MavenNoRootDefined",
+      "codeQualityCategory": "Reliability"
+    }
+  ]
+}
