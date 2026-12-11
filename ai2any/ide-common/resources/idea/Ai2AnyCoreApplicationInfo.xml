@@ -1,0 +1,19 @@
+<!-- Copyright 2000-2019 JetBrains s.r.o. Use of this source code is governed by the Apache 2.0 license that can be found in the LICENSE file. -->
+<component xmlns="http://jetbrains.org/intellij/schema/application-info">
+  <version major="2025" minor="3.6.3" eap="false"/>
+  <company name="Ai2Any" url="https://www.ai2any.com" copyrightStart="2026"/>
+  <build number="A2A-__BUILD__" date="__BUILD_DATE__" majorReleaseDate="20261211"/>
+  <logo url="/ai2any_core_logo.png"/>
+  <icon svg="/ai2any-ce.svg" svg-small="/ai2any-ce_16.svg"/>
+  <icon-eap svg="/ai2any-ce-eap.svg" svg-small="/ai2any-ce-eap_16.svg"/>
+  <names product="Ai2Any" edition="Community Edition" script="ai2any" motto="AI orchestration for everyone"/>
+
+  <!-- Transitional plugins inherited from the current PyCharm runtime. -->
+  <essential-plugin>PythonCore</essential-plugin>
+  <essential-plugin>com.jetbrains.pycharm.community.customization</essential-plugin>
+  <essential-plugin>intellij.pycharm.community.customization.shared</essential-plugin>
+
+  <!-- Required for PythonCore plugin -->
+  <essential-plugin>org.toml.lang</essential-plugin>
+  <essential-plugin>com.intellij.modules.json</essential-plugin>
+</component>

@@ -3,7 +3,7 @@
     <option name="MAIN_CLASS_NAME" value="com.intellij.idea.Main" />
     <module name="intellij.ai2any.community.main" />
     <shortenClasspath name="ARGS_FILE" />
-    <option name="VM_PARAMETERS" value="-Xmx1g -Didea.platform.prefix=PyCharmCore -Didea.config.path=../config/ai2any -Didea.system.path=../system/ai2any" />
+    <option name="VM_PARAMETERS" value="-Xmx1g -Didea.platform.prefix=Ai2AnyCore -Didea.config.path=../config/ai2any -Didea.system.path=../system/ai2any" />
     <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
     <method v="2">
       <option name="Make" enabled="true" />
