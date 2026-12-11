@@ -1,17 +1,10 @@
 <component name="ProjectRunConfigurationManager">
   <configuration default="false" name="AI2Any" type="Application" factoryName="Application">
-
-    <option name="MAIN_CLASS_NAME"
-            value="com.intellij.idea.Main" />
-
+    <option name="MAIN_CLASS_NAME" value="com.intellij.idea.Main" />
     <module name="intellij.ai2any.community.main" />
-
-    <option name="VM_PARAMETERS"
-            value="-Xmx4g -Didea.platform.prefix=PyCharmCore -Didea.config.path=$PROJECT_DIR$/build/idea-sandbox/ai2any/config -Didea.system.path=$PROJECT_DIR$/build/idea-sandbox/ai2any/system" />
-
-    <option name="WORKING_DIRECTORY"
-            value="$PROJECT_DIR$" />
-
+    <shortenClasspath name="ARGS_FILE" />
+    <option name="VM_PARAMETERS" value="-Xmx1g -Didea.platform.prefix=PyCharmCore -Didea.config.path=../config/ai2any -Didea.system.path=../system/ai2any" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
     <method v="2">
       <option name="Make" enabled="true" />
     </method>

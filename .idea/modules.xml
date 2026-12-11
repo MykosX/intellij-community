@@ -1677,17 +1677,10 @@
       <module fileurl="file://$PROJECT_DIR$/plugins/kotlin/util/test-generator-api/kotlin.util.test-generator-api.iml" filepath="$PROJECT_DIR$/plugins/kotlin/util/test-generator-api/kotlin.util.test-generator-api.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/kotlin/util/test-generator-fe10/kotlin.util.test-generator-fe10.iml" filepath="$PROJECT_DIR$/plugins/kotlin/util/test-generator-fe10/kotlin.util.test-generator-fe10.iml" />
       <module fileurl="file://$PROJECT_DIR$/plugins/kotlin/util/test-generator-fir/kotlin.util.test-generator-fir.iml" filepath="$PROJECT_DIR$/plugins/kotlin/util/test-generator-fir/kotlin.util.test-generator-fir.iml" />
-      <module
-        fileurl="file://$PROJECT_DIR$/ai2any/intellij.ai2any.community.iml"
-        filepath="$PROJECT_DIR$/ai2any/intellij.ai2any.community.iml" />
 
-      <module
-        fileurl="file://$PROJECT_DIR$/ai2any/intellij.ai2any.community.customization.iml"
-        filepath="$PROJECT_DIR$/ai2any/intellij.ai2any.community.customization.iml" />
-
-      <module
-        fileurl="file://$PROJECT_DIR$/ai2any/intellij.ai2any.community.main.iml"
-        filepath="$PROJECT_DIR$/ai2any/intellij.ai2any.community.main.iml" />
+      <module fileurl="file://$PROJECT_DIR$/ai2any/intellij.ai2any.community.iml" filepath="$PROJECT_DIR$/ai2any/intellij.ai2any.community.iml" />
+      <module fileurl="file://$PROJECT_DIR$/ai2any/intellij.ai2any.community.customization.iml" filepath="$PROJECT_DIR$/ai2any/intellij.ai2any.community.customization.iml" />
+      <module fileurl="file://$PROJECT_DIR$/ai2any/intellij.ai2any.community.main.iml" filepath="$PROJECT_DIR$/ai2any/intellij.ai2any.community.main.iml" />
     </modules>
   </component>
 </project>

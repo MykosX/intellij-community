@@ -1,11 +1,4 @@
-<module
-    fileurl="file://$PROJECT_DIR$/ai2any/intellij.ai2any.community.iml"
-    filepath="$PROJECT_DIR$/ai2any/intellij.ai2any.community.iml" />
 
-<module
-    fileurl="file://$PROJECT_DIR$/ai2any/intellij.ai2any.community.customization.iml"
-    filepath="$PROJECT_DIR$/ai2any/intellij.ai2any.community.customization.iml" />
-
-<module
-    fileurl="file://$PROJECT_DIR$/ai2any/intellij.ai2any.community.main.iml"
-    filepath="$PROJECT_DIR$/ai2any/intellij.ai2any.community.main.iml" />
+<module fileurl="file://$PROJECT_DIR$/ai2any/intellij.ai2any.community.iml" filepath="$PROJECT_DIR$/ai2any/intellij.ai2any.community.iml" />
+<module fileurl="file://$PROJECT_DIR$/ai2any/intellij.ai2any.community.customization.iml" filepath="$PROJECT_DIR$/ai2any/intellij.ai2any.community.customization.iml" />
+<module fileurl="file://$PROJECT_DIR$/ai2any/intellij.ai2any.community.main.iml" filepath="$PROJECT_DIR$/ai2any/intellij.ai2any.community.main.iml" />
