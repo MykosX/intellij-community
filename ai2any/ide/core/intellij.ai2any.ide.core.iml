@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module type="JAVA_MODULE" version="4">
+  <component name="NewModuleRootManager" inherit-compiler-output="true">
+    <exclude-output />
+    <content url="file://$MODULE_DIR$/ide/core">
+      <sourceFolder url="file://$MODULE_DIR$/ide/core/src" isTestSource="false" packagePrefix="com.ai2any.ide.core" />
+      <sourceFolder url="file://$MODULE_DIR$/ide/core/resources" type="java-resource" />
+    </content>
+    <orderEntry type="inheritedJdk" />
+    <orderEntry type="sourceFolder" forTests="false" />
+    <orderEntry type="module" module-name="intellij.platform.ide" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.ide.impl" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.ide.core" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.ide.core.impl" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.core.ui" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.icons" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.editor.ui" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.editor.ex" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.projectModel" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.projectModel.impl" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.workspace.storage" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.workspace.jps" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.project.backend" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.recentFiles" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.favoritesTreeView" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.bookmarks" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.settings" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.credentialStore" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.pluginManager" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.builtInServer" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.todo" scope="RUNTIME" />
+  </component>
+</module>

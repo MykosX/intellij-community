@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module type="JAVA_MODULE" version="4">
+  <component name="NewModuleRootManager" inherit-compiler-output="true">
+    <exclude-output />
+    <orderEntry type="inheritedJdk" />
+    <content url="file://$MODULE_DIR$/ide/debugger">
+      <sourceFolder url="file://$MODULE_DIR$/ide/debugger/src" isTestSource="false" packagePrefix="com.ai2any.ide.debugger" />
+      <sourceFolder url="file://$MODULE_DIR$/ide/debugger/resources" type="java-resource" />
+    </content>
+    <orderEntry type="sourceFolder" forTests="false" />
+    <orderEntry type="module" module-name="intellij.platform.debugger" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.debugger.impl" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.debugger.impl.shared" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.debugger.impl.frontend" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.debugger.impl.backend" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.debugger.impl.rpc" scope="RUNTIME" />
+  </component>
+</module>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module type="JAVA_MODULE" version="4">
+  <component name="NewModuleRootManager" inherit-compiler-output="true">
+    <exclude-output />
+    <orderEntry type="inheritedJdk" />
+    <content url="file://$MODULE_DIR$/ide/search">
+      <sourceFolder url="file://$MODULE_DIR$/ide/search/src" isTestSource="false" packagePrefix="com.ai2any.ide.search" />
+      <sourceFolder url="file://$MODULE_DIR$/ide/search/resources" type="java-resource" />
+    </content>
+    <orderEntry type="sourceFolder" forTests="false" />
+    <orderEntry type="module" module-name="intellij.platform.find" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.searchEverywhere" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.analysis" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.indexing" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.refactoring" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.usageView" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.scopes" scope="RUNTIME" />
+  </component>
+</module>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module type="JAVA_MODULE" version="4">
+  <component name="NewModuleRootManager" inherit-compiler-output="true">
+    <exclude-output />
+    <orderEntry type="inheritedJdk" />
+    <content url="file://$MODULE_DIR$/ide/vcs">
+      <sourceFolder url="file://$MODULE_DIR$/ide/vcs/src" isTestSource="false" packagePrefix="com.ai2any.ide.vcs" />
+      <sourceFolder url="file://$MODULE_DIR$/ide/vcs/resources" type="java-resource" />
+    </content>
+    <orderEntry type="sourceFolder" forTests="false" />
+    <orderEntry type="module" module-name="intellij.platform.diff" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.diff.impl" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.vcs" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.vcs.impl" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.vcs.core" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.vcs.shared" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.vcs.dvcs" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.vcs.impl.frontend" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.vcs.impl.exec" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.vcs.impl.lang" scope="RUNTIME" />
+  </component>
+</module>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module type="JAVA_MODULE" version="4">
+  <component name="NewModuleRootManager" inherit-compiler-output="true">
+    <exclude-output />
+    <orderEntry type="inheritedJdk" />
+    <content url="file://$MODULE_DIR$/ide">
+      <sourceFolder url="file://$MODULE_DIR$/ide/resources" type="java-resource" />
+    </content>
+    <!-- contains com.intellij.idea.Main -->
+    <orderEntry type="module" module-name="intellij.platform.starter" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.monolith.main" scope="RUNTIME" />
+
+    <orderEntry type="module" module-name="intellij.ai2any.ide.core" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.ai2any.ide.debugger" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.ai2any.ide.execution" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.ai2any.ide.navigation" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.ai2any.ide.search" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.ai2any.ide.terminal" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.ai2any.ide.vcs" scope="RUNTIME" />
+  </component>
+</module>

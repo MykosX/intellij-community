@@ -1,0 +1,19 @@
+<!-- Copyright 2000-2024 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. -->
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_4372_11417)">
+<g clip-path="url(#clip1_4372_11417)">
+<path d="M16 0H0V16H16V0Z" fill="#F0EB18"/>
+<path d="M15 1H1V15H15V1Z" fill="black"/>
+<text x="8" y="6" fill="white" font-family="Arial, sans-serif" font-size="5.2" font-weight="bold" text-anchor="middle" dominant-baseline="middle">A2A</text>
+<path d="M8 12H3V13H8V12Z" fill="white"/>
+</g>
+</g>
+<defs>
+<clipPath id="clip0_4372_11417">
+<rect width="16" height="16" fill="white"/>
+</clipPath>
+<clipPath id="clip1_4372_11417">
+<rect width="16" height="16" fill="white"/>
+</clipPath>
+</defs>
+</svg>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module type="JAVA_MODULE" version="4">
+  <component name="NewModuleRootManager" inherit-compiler-output="true">
+    <exclude-output />
+    <orderEntry type="inheritedJdk" />
+    <content url="file://$MODULE_DIR$/ide/navigation">
+      <sourceFolder url="file://$MODULE_DIR$/ide/navigation/src" isTestSource="false" packagePrefix="com.ai2any.ide.navigation" />
+      <sourceFolder url="file://$MODULE_DIR$/ide/navigation/resources" type="java-resource" />
+    </content>
+    <orderEntry type="sourceFolder" forTests="false" />
+    <orderEntry type="module" module-name="intellij.platform.navbar" scope="RUNTIME" />
+    <orderEntry type="module" module-name="intellij.platform.structureView" scope="RUNTIME" />
+  </component>
+</module>
